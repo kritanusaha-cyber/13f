@@ -90,6 +90,93 @@ class PriceStore:
             )
         self.conn.commit()
 
+    def ensure_dates(
+        self, ticker_dates: dict[str, set[str]], refresh: bool = False
+    ) -> None:
+        """Populate closes on specific calendar dates for the given tickers."""
+        pending: dict[str, set[str]] = {}
+        for ticker, dates in ticker_dates.items():
+            if not ticker or not dates:
+                continue
+            missing = dates if refresh else self._missing_dates(ticker, dates)
+            if missing:
+                pending[ticker] = missing
+
+        if not pending:
+            return
+
+        failed = {
+            r["ticker"]
+            for r in self.conn.execute("SELECT ticker FROM price_fetch_failures")
+        }
+        if not refresh:
+            pending = {t: d for t, d in pending.items() if t not in failed}
+        if not pending:
+            return
+
+        log.info("fetching dated closes for %d tickers", len(pending))
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            results = list(
+                pool.map(lambda kv: self._fetch_dates(*kv), sorted(pending.items()))
+            )
+
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        for ticker, rows, error in results:
+            if error:
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO price_fetch_failures VALUES (?,?,?)",
+                    (ticker, error, now),
+                )
+                continue
+            if rows:
+                self.conn.executemany(
+                    "INSERT OR REPLACE INTO date_prices "
+                    "(ticker,date,close,adj_close,close_date,fetched_at) "
+                    "VALUES (?,?,?,?,?,?)",
+                    rows,
+                )
+        self.conn.commit()
+
+    def _missing_dates(self, ticker: str, dates: set[str]) -> set[str]:
+        have = {
+            r["date"]
+            for r in self.conn.execute(
+                "SELECT date FROM date_prices WHERE ticker=?", (ticker,)
+            )
+        }
+        return set(dates) - have
+
+    def _fetch_dates(self, ticker: str, dates: set[str]):
+        try:
+            hist = yf.Ticker(ticker).history(
+                period="max", auto_adjust=False, actions=False, raise_errors=False
+            )
+        except Exception as exc:
+            return ticker, [], f"{type(exc).__name__}: {exc}"[:200]
+
+        if hist is None or hist.empty:
+            return ticker, [], "no price history"
+
+        hist = hist.copy()
+        hist.index = pd.to_datetime(hist.index, utc=True).tz_convert(None).normalize()
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+
+        rows = []
+        for date in sorted(dates):
+            prior = hist.loc[hist.index <= pd.Timestamp(date)]
+            if prior.empty:
+                continue
+            close = float(prior["Close"].iloc[-1])
+            adj = (
+                float(prior["Adj Close"].iloc[-1])
+                if "Adj Close" in prior
+                else close
+            )
+            rows.append(
+                (ticker, date, close, adj, prior.index[-1].date().isoformat(), now)
+            )
+        return ticker, rows, None
+
     def _missing(self, ticker: str, periods: set[str]) -> set[str]:
         have = {
             r["period"]
@@ -176,6 +263,21 @@ class PriceStore:
             (ticker, period),
         ).fetchone()
         return dict(row) if row else None
+
+    def load_date_prices(
+        self, tickers: set[str]
+    ) -> dict[tuple[str, str], tuple[float, str]]:
+        """Map (ticker, requested date) -> (adjusted close, actual trading day)."""
+        out: dict[tuple[str, str], tuple[float, str]] = {}
+        for row in self.conn.execute(
+            "SELECT ticker, date, adj_close, close_date FROM date_prices"
+        ):
+            if row["ticker"] in tickers and row["adj_close"] is not None:
+                out[(row["ticker"], row["date"])] = (
+                    row["adj_close"],
+                    row["close_date"],
+                )
+        return out
 
     def load_splits(self, tickers: set[str]) -> dict[str, list[tuple[str, float]]]:
         out: dict[str, list[tuple[str, float]]] = {}

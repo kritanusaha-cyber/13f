@@ -1,0 +1,45 @@
+[theme]
+base = "dark"
+
+backgroundColor = "#12100e"
+secondaryBackgroundColor = "#1b1815"
+textColor = "#e8e3da"
+linkColor = "#c8a45c"
+primaryColor = "#c8a45c"
+borderColor = "#2e2a25"
+
+font = "EB Garamond"
+headingFont = "EB Garamond"
+codeFont = "monospace"
+# EB Garamond has a small x-height, so 16px reads noticeably smaller than the
+# same nominal size in Streamlit's default sans.
+baseFontSize = 18
+
+showWidgetBorder = true
+dataframeHeaderBackgroundColor = "#1b1815"
+dataframeBorderColor = "#2e2a25"
+chartCategoricalColors = [
+  "#c8a45c",
+  "#6cb6ff",
+  "#8fd694",
+  "#e08f6a",
+  "#b58fd6",
+  "#d67f9c",
+]
+
+[[theme.fontFaces]]
+family = "EB Garamond"
+url = "https://fonts.gstatic.com/s/ebgaramond/v33/SlGUmQSNjdsmc35JDF1K5GR1SDk_YAPI.woff2"
+weight = "400 800"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "EB Garamond"
+url = "https://fonts.gstatic.com/s/ebgaramond/v33/SlGWmQSNjdsmc35JDF1K5GRweDs1ZyHKpWg.woff2"
+weight = "400 800"
+style = "italic"
+
+[theme.sidebar]
+backgroundColor = "#15120f"
+secondaryBackgroundColor = "#221e19"
+borderColor = "#2e2a25"

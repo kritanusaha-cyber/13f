@@ -86,6 +86,19 @@ CREATE TABLE IF NOT EXISTS quarter_prices (
     PRIMARY KEY (ticker, period)
 );
 
+-- Closes on specific calendar dates (13F filing dates), used to build return
+-- series. `date` is the date asked for; `close_date` is the trading day the
+-- price actually came from, so callers can detect a stale or out-of-range hit.
+CREATE TABLE IF NOT EXISTS date_prices (
+    ticker     TEXT NOT NULL,
+    date       TEXT NOT NULL,
+    close      REAL,
+    adj_close  REAL,
+    close_date TEXT,
+    fetched_at TEXT,
+    PRIMARY KEY (ticker, date)
+);
+
 -- Split events, stored separately from price stats because they retroactively
 -- change the meaning of every earlier share count.
 CREATE TABLE IF NOT EXISTS splits (

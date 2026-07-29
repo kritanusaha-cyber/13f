@@ -7,7 +7,7 @@ __pycache__/
 data/*.db
 data/*.db-*
 
-# Per-machine tool permissions, not project config.
-.claude/settings.local.json
+# Local Claude Code config, not project code.
+.claude/
 
 .DS_Store

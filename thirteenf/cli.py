@@ -13,7 +13,10 @@ from .analytics import (
     build_history,
     compare_funds,
     consensus_holdings,
+    long_book_returns,
     master_portfolio,
+    performance_summary,
+    portfolio_timeline,
 )
 from .analytics.derivatives import EXPLANATIONS
 from .analytics.history import CONFIDENCE_NOTES, latest_period, load_history
@@ -140,6 +143,65 @@ def cmd_derivatives(args, conn) -> None:
         "\n13F discloses no strike or expiry, so a true option fair value "
         "cannot be recomputed. These are signals, not determinations."
     )
+
+
+def cmd_performance(args, conn) -> None:
+    filer = resolve_filer(conn, args.fund, interactive=args.interactive)
+    frame = long_book_returns(conn, filer.cik, benchmark=args.benchmark)
+    if frame.empty:
+        print(f"{filer.name}: not enough filing history to build a return series.")
+        return
+
+    print(f"\n{filer.name} - disclosed long book vs {args.benchmark}\n")
+    _show(
+        frame[
+            [
+                "period", "window_start", "window_end", "positions_priced",
+                "coverage_pct", "fund_return", "benchmark_return",
+                "excess_return", "cum_fund", "cum_benchmark", "partial",
+                "lapsed",
+            ]
+        ].round(2),
+        args.limit,
+    )
+
+    summary = performance_summary(frame)
+    print(
+        f"\n  {summary['quarters']} quarters  "
+        f"{summary['first_window']} to {summary['last_window']}"
+    )
+    print(
+        f"  cumulative {summary['total_return']:.1f}%  "
+        f"vs {args.benchmark} {summary['benchmark_total']:.1f}%"
+    )
+    if summary["annualised"] is not None:
+        print(f"  annualised {summary['annualised']:.1f}%")
+    print(
+        f"  beat benchmark in {summary['hit_rate']:.0f}% of quarters  "
+        f"best {summary['best']:.1f}%  worst {summary['worst']:.1f}%"
+    )
+    print(f"  average price coverage {summary['avg_coverage']:.1f}% of book value")
+    if frame["lapsed"].any():
+        print(
+            f"\n  {int(frame['lapsed'].sum())} window(s) marked lapsed: the fund "
+            "stopped filing, so the book is treated as closed one quarter after "
+            "its last disclosure rather than held across the gap."
+        )
+    print(
+        "\nEach window opens on the filing date, not the quarter end, so this is "
+        "what a reader of the 13F could have replicated. It excludes shorts, "
+        "cash, bonds and non-US holdings, and is not the fund's actual return."
+    )
+
+
+def cmd_timeline(args, conn) -> None:
+    filer = resolve_filer(conn, args.fund, interactive=args.interactive)
+    frame = portfolio_timeline(conn, filer.cik)
+    if frame.empty:
+        print(f"{filer.name}: no history.")
+        return
+    print(f"\n{filer.name} - portfolio by quarter\n")
+    _show(frame.round(2), args.limit)
 
 
 def cmd_compare(args, conn) -> None:
@@ -269,6 +331,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("fund")
     p.add_argument("--period")
     p.set_defaults(func=cmd_derivatives)
+
+    p = sub.add_parser(
+        "performance", help="return series for a fund's disclosed long book"
+    )
+    p.add_argument("fund")
+    p.add_argument("--benchmark", default="SPY")
+    p.add_argument("--limit", type=int, default=None)
+    p.set_defaults(func=cmd_performance)
+
+    p = sub.add_parser("timeline", help="portfolio size and churn by quarter")
+    p.add_argument("fund")
+    p.add_argument("--limit", type=int, default=None)
+    p.set_defaults(func=cmd_timeline)
 
     p = sub.add_parser("compare", help="funds side by side")
     p.add_argument("fund", nargs="+")
