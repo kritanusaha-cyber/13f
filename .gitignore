@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# The populated database is rebuildable from EDGAR; -wal and -shm too.
+data/*.db
+data/*.db-*
+
+# Per-machine tool permissions, not project config.
+.claude/settings.local.json
+
+.DS_Store
